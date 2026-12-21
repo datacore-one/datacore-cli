@@ -103,6 +103,9 @@ export function createSpace(name: string, type: 'personal' | 'team' = 'team'): S
 
   // Normalize name (lowercase, hyphenated)
   const normalizedName = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
+  if (!normalizedName) {
+    throw new Error(`Invalid space name: ${JSON.stringify(name)} (must contain letters or numbers)`)
+  }
   const folderName = `${number}-${normalizedName}`
   const spacePath = join(DATA_DIR(), folderName)
 
@@ -122,6 +125,7 @@ export function createSpace(name: string, type: 'personal' | 'team' = 'team'): S
     '.datacore/learning',
     '.datacore/state',
     '.datacore/env',
+    'ledger',                 // v3 append-only task ledger (DIP-0034)
     'org',                    // GTD org files (inbox, next_actions, nightshift, habits)
     '0-inbox',                // File inbox (unprocessed files)
     '1-active',               // Live efforts — the personal analogue of 1-tracks
@@ -145,6 +149,7 @@ export function createSpace(name: string, type: 'personal' | 'team' = 'team'): S
     '.datacore/learning',
     '.datacore/state',
     '.datacore/env',
+    'ledger',
     'org',
     '0-inbox',
     'journal',
@@ -424,12 +429,13 @@ See parent CLAUDE.md for full documentation.
     )
   }
 
-  // Create .datacore/config.yaml
+  // Create .datacore/config.yaml (nested under space: per spaces.py / install_doctor.py)
   writeFileSync(
     join(spacePath, '.datacore', 'config.yaml'),
     `# Space configuration
-name: ${normalizedName}
-type: ${type}
+space:
+  name: ${JSON.stringify(normalizedName)}
+  type: ${JSON.stringify(type)}
 `
   )
 

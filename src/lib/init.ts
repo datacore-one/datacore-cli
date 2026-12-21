@@ -1453,24 +1453,26 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
         console.log(`  ${c.green}✓${c.reset} node ${c.dim}(${node.version})${c.reset}`)
       }
 
-      // Refuse Node older than 22.13 (fail-closed)
+      // Refuse Node older than 22.13 (fail-closed before modifying disk)
       if (node.available && node.version && !nodeMeetsMin(node.version)) {
-        if (isTTY) console.log(`  ${c.red}✗${c.reset} Node ${node.version} is below the required ${NODE_MIN_VERSION}+. Upgrade with: nvm install 22`)
-        result.errors.push(
+        const msg =
           `Node.js ${node.version} is below the required minimum (${NODE_MIN_VERSION}+). ` +
-          'Install Node.js 22.13+ (e.g. nvm install 22) and re-run.',
-        )
+          'Install Node.js 22.13+ (e.g. nvm install 22) and re-run; nothing was changed.'
+        if (isTTY) console.log(`  ${c.red}✗${c.reset} ${msg}`)
+        result.errors.push(msg)
+        op.fail(msg)
+        return result
       }
 
       // Also verify the running Node process itself meets 22.13+
       if (!nodeMeetsMin(process.versions.node)) {
-        if (isTTY) {
-          console.log(`  ${c.red}✗${c.reset} Node ${process.versions.node} is below the required ${NODE_MIN_VERSION}+.`)
-        }
-        result.errors.push(
+        const msg =
           `Node.js ${process.versions.node} is below the required minimum (${NODE_MIN_VERSION}+). ` +
-          'Upgrade with: nvm install 22',
-        )
+          'Install Node.js 22.13+ (e.g. nvm install 22) and re-run; nothing was changed.'
+        if (isTTY) console.log(`  ${c.red}✗${c.reset} ${msg}`)
+        result.errors.push(msg)
+        op.fail(msg)
+        return result
       }
 
       // --- Claude Code (most critical tool) ---

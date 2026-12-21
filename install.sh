@@ -6,7 +6,9 @@ echo "  Datacore Installer"
 echo "  ==================="
 echo ""
 
-MIN_NODE=20
+MIN_NODE_MAJOR=22
+MIN_NODE_MINOR=13
+MIN_NODE="22.13"
 
 # Detect OS
 if [[ "$OSTYPE" == "darwin"* ]]; then
@@ -19,13 +21,22 @@ else
     exit 1
 fi
 
-# Get current Node major version (0 if not installed)
-get_node_major() {
-    if command -v node &> /dev/null; then
-        node --version | sed 's/v//' | cut -d. -f1
-    else
-        echo "0"
+# Check whether installed Node.js meets >= 22.13 (returns 0 if ok, 1 otherwise)
+node_meets_min() {
+    if ! command -v node &> /dev/null; then
+        return 1
     fi
+    local ver major minor
+    ver=$(node --version | sed 's/^v//')
+    IFS=. read -r major minor _ <<< "${ver%%-*}"
+    [ -n "$major" ] && [ -n "$minor" ] 2>/dev/null || return 1
+    if [ "$major" -gt "$MIN_NODE_MAJOR" ] 2>/dev/null; then
+        return 0
+    fi
+    if [ "$major" -eq "$MIN_NODE_MAJOR" ] && [ "$minor" -ge "$MIN_NODE_MINOR" ] 2>/dev/null; then
+        return 0
+    fi
+    return 1
 }
 
 # Check if npm global install needs sudo (nvm doesn't, system node does)
@@ -46,15 +57,13 @@ npm_global_install() {
     fi
 }
 
-current_node=$(get_node_major)
-
-if [ "$current_node" -ge "$MIN_NODE" ] 2>/dev/null; then
-    echo "  Node.js v$(node --version | sed 's/v//') ... ok"
+if node_meets_min; then
+    echo "  Node.js v$(node --version | sed 's/^v//') ... ok"
 else
-    if [ "$current_node" -eq "0" ]; then
+    if ! command -v node &> /dev/null; then
         echo "  Node.js not found. Installing..."
     else
-        echo "  Node.js v$(node --version | sed 's/v//') is too old (need v${MIN_NODE}+). Upgrading..."
+        echo "  Node.js v$(node --version | sed 's/^v//') is too old (need v${MIN_NODE}+). Upgrading..."
     fi
     echo ""
 
@@ -76,8 +85,7 @@ else
     fi
 
     # Verify
-    current_node=$(get_node_major)
-    if [ "$current_node" -lt "$MIN_NODE" ] 2>/dev/null; then
+    if ! node_meets_min; then
         echo ""
         echo "  Node.js upgrade failed. Please install Node.js ${MIN_NODE}+ manually:"
         echo "    https://nodejs.org/"
@@ -86,7 +94,7 @@ else
         exit 1
     fi
 
-    echo "  Node.js v$(node --version | sed 's/v//') ... ok"
+    echo "  Node.js v$(node --version | sed 's/^v//') ... ok"
 fi
 
 echo ""

@@ -101,6 +101,22 @@ function checkGit(platform: Platform): DependencyCheck {
   }
 }
 
+/** Minimum Node.js version required by @datacore-one/mcp (>=22) and @plur-ai/mcp (>=22.13). */
+export const NODE_MIN_VERSION = '22.13'
+const NODE_MIN_MAJOR = 22
+const NODE_MIN_MINOR = 13
+
+/** Return true if a Node.js version string (e.g. `v22.13.0`, `24.22.1`) is >= 22.13. */
+export function nodeMeetsMin(version: string | undefined): boolean {
+  if (!version) return false
+  const cleaned = version.trim().replace(/^v/i, '').split('-')[0] ?? ''
+  const match = cleaned.match(/^(\d+)\.(\d+)/)
+  if (!match) return false
+  const major = parseInt(match[1] ?? '0', 10)
+  const minor = parseInt(match[2] ?? '0', 10)
+  return major > NODE_MIN_MAJOR || (major === NODE_MIN_MAJOR && minor >= NODE_MIN_MINOR)
+}
+
 function checkNode(platform: Platform): DependencyCheck {
   const installed = commandExists('node')
   let version: string | undefined
@@ -108,9 +124,7 @@ function checkNode(platform: Platform): DependencyCheck {
 
   if (installed) {
     version = getVersion('node', '-v')
-    // Check >= 20 (glob@11, jackspeak@4 etc require Node 20+)
-    const major = parseInt(version?.replace('v', '').split('.')[0] ?? '0', 10)
-    meetsMin = major >= 20
+    meetsMin = nodeMeetsMin(version)
   }
 
   return {
@@ -382,7 +396,70 @@ function checkLedger(): LedgerCheck[] {
   }
   checks.push({ name: 'python', ok: true, detail: python })
 
+  const taskLedger = join(root, '.datacore', 'lib', 'taskledger.py')
   const ledgerCli = join(root, '.datacore', 'lib', 'ledger_cli.py')
+
+  if (existsSync(taskLedger)) {
+    let spaces: string[] = []
+    try {
+      spaces = listSpaces()
+        .map((s) => s.path)
+        .filter((p) => existsSync(join(p, 'ledger')))
+    } catch {
+      spaces = []
+    }
+
+    if (spaces.length === 0) {
+      checks.push({
+        name: 'chains',
+        ok: null,
+        detail: 'no space carries a task ledger yet',
+        fix: 'mkdir -p 0-personal/ledger (or run: datacore update)',
+      })
+    } else {
+      const broken: string[] = []
+      const unverifiable: string[] = []
+      for (const space of spaces) {
+        try {
+          execFileSync(python, [taskLedger, '--space', space, 'check'], {
+            encoding: 'utf-8',
+            timeout: 60000,
+            stdio: ['pipe', 'pipe', 'pipe'],
+          })
+        } catch (err: unknown) {
+          if (classifyVerifyFailure(err as { status?: number; stderr?: string }) === 'broken') broken.push(basename(space))
+          else unverifiable.push(basename(space))
+        }
+      }
+
+      if (broken.length > 0) {
+        checks.push({
+          name: 'chains',
+          ok: false,
+          detail: `task ledger check failed in ${broken.join(', ')} — do NOT publish; run: taskledger.py check`,
+          fix: `python3 .datacore/lib/taskledger.py --space ${broken[0]} check`,
+        })
+      } else if (unverifiable.length > 0 && unverifiable.length === spaces.length) {
+        checks.push({
+          name: 'chains',
+          ok: null,
+          detail: `could not verify ${unverifiable.join(', ')}`,
+          fix: `python3 .datacore/lib/taskledger.py --space ${unverifiable[0]} check`,
+        })
+      } else {
+        const n = spaces.length - unverifiable.length
+        checks.push({
+          name: 'chains',
+          ok: true,
+          detail: `${n} space(s) verified` + (unverifiable.length ? `, ${unverifiable.length} unverifiable` : ''),
+        })
+      }
+    }
+
+    checks.push({ name: 'transport', ok: true, detail: 'taskledger.py (plain-git merge, never rebase)' })
+    return checks
+  }
+
   if (!existsSync(ledgerCli)) {
     checks.push({
       name: 'ledger',
@@ -474,7 +551,9 @@ function checkLedger(): LedgerCheck[] {
  */
 function checkInstall(): LedgerCheck[] {
   const root = resolveDataDir()
-  const script = join(root, '.datacore', 'lib', 'install_doctor.py')
+  const coreScript = join(root, '.datacore', 'lib', 'install_doctor.py')
+  const devModuleScript = join(root, '.datacore', 'modules', 'dev', 'lib', 'install_doctor.py')
+  const script = existsSync(coreScript) ? coreScript : devModuleScript
   if (!existsSync(script)) {
     return [{ name: 'install', ok: null, detail: 'install_doctor.py not present', fix: 'datacore update' }]
   }

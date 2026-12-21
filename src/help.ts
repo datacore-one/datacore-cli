@@ -230,7 +230,7 @@ Description:
 Checks:
   Required:
     - git           Version control
-    - node >= 20    Node.js runtime
+    - node >= 22.13 Node.js runtime
     - python >= 3.10 Python runtime
 
   Recommended:

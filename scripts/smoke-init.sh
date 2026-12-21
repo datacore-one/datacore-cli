@@ -96,8 +96,10 @@ check "  ...counts real modules"  "! grep -q '\"state\"' '$ROOT/.datacore/state/
 # opened its first sentence to a new user by announcing nothing would be
 # remembered.
 check "  ...agrees with .mcp.json" "python3 -c \"import json;m=json.load(open('$ROOT/.datacore/state/first-run.json'));c=json.load(open('$ROOT/.mcp.json'));import sys;sys.exit(0 if m['memoryConnected']==('plur' in c.get('mcpServers',{})) else 1)\""
-check "greeting emitted once"     "DATACORE_ROOT='$ROOT' python3 '$ROOT/.datacore/lib/first_run.py' 2>/dev/null | grep -q 'first run'"
-check "  ...and not twice"        "DATACORE_ROOT='$ROOT' python3 '$ROOT/.datacore/lib/first_run.py' 2>/dev/null | grep -q 'no pending first run'"
+FIRST_RUN="$ROOT/.datacore/modules/gtd/lib/first_run.py"
+[ -f "$FIRST_RUN" ] || FIRST_RUN="$ROOT/.datacore/lib/first_run.py"
+check "greeting emitted once"     "DATACORE_ROOT='$ROOT' python3 '$FIRST_RUN' 2>/dev/null | grep -q 'first run'"
+check "  ...and not twice"        "DATACORE_ROOT='$ROOT' python3 '$FIRST_RUN' 2>/dev/null | grep -q 'no pending first run'"
 
 echo
 if [ "$fail" -eq 0 ]; then echo "smoke: PASS"; else echo "smoke: FAIL"; fi

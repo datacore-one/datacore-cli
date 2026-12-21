@@ -95,6 +95,13 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
     core: false,
   },
   {
+    name: 'roadmap',
+    description: 'Roadmap, intent graph, sprint, and project canvas',
+    repo: 'https://github.com/datacore-one/datacore-roadmap',
+    features: ['Validated YAML roadmap source of truth', 'Generated roadmap and sprint views', 'Intent graph and drift checks'],
+    core: false,
+  },
+  {
     name: 'ventures',
     description: 'Autonomous venture framework — roles, cadences, budgets, hypotheses',
     repo: 'https://github.com/datacore-one/datacore-ventures',

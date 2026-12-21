@@ -34,17 +34,76 @@ export interface AvailableModule {
 export const AVAILABLE_MODULES: AvailableModule[] = [
   // ── Core modules (auto-installed) ──────────────────────────────────
   {
-    name: 'nightshift',
-    description: 'Autonomous AI task execution (local mode)',
-    repo: 'https://github.com/datacore-one/datacore-nightshift',
-    features: ['Queues :AI: tasks for background processing', 'Morning briefing with results', 'Multi-persona evaluation'],
-    // NOT core while the repo is private. `core: true` means "install this on
-    // every machine", and the repo cannot be cloned without org access — so
-    // every external install failed on it before reaching anything else.
-    core: false,
-    private: true,
+    name: 'gtd',
+    description: 'Getting Things Done — task capture, inbox processing, /today, /wrap-up, and first-run greeting',
+    repo: 'https://github.com/datacore-one/datacore-gtd',
+    features: ['Org-mode inbox and next actions', '/today, /tomorrow, and /wrap-up workflows', 'First-run assistant greeting'],
+    core: true,
   },
   // ── Optional modules (user selects) ────────────────────────────────
+  {
+    name: 'research',
+    description: 'Automated research processing, literature notes, and knowledge ingestion',
+    repo: 'https://github.com/datacore-one/datacore-research',
+    features: ['URL and paper ingestion queue', 'Literature note synthesis', 'Knowledge base cross-linking'],
+    core: false,
+  },
+  {
+    name: 'github',
+    description: 'GitHub collaboration hub — monitor repos, triage issues and PRs',
+    repo: 'https://github.com/datacore-one/datacore-github',
+    features: ['Multi-repo issue and PR triage', 'Morning briefing hooks', 'Task routing from GitHub'],
+    core: false,
+  },
+  {
+    name: 'goals',
+    description: 'Goals and OKR tracking — hierarchical YAML goals with progress checks',
+    repo: 'https://github.com/datacore-one/datacore-goals',
+    features: ['Hierarchical OKRs and milestones', 'Progress tracking', 'Space-level alignment'],
+    core: false,
+  },
+  {
+    name: 'decisions',
+    description: 'Structured decisions log — markdown records with rationale and review dates',
+    repo: 'https://github.com/datacore-one/datacore-decisions',
+    features: ['Decision records per space', 'Context and rationale capture', 'Review reminders'],
+    core: false,
+  },
+  {
+    name: 'outbox',
+    description: 'Content routing and archiving out of active workspaces',
+    repo: 'https://github.com/datacore-one/datacore-outbox',
+    features: ['Clean workspace archival', 'Remote archive search', 'Retention routing'],
+    core: false,
+  },
+  {
+    name: 'analytics',
+    description: 'Website and distribution analytics collection',
+    repo: 'https://github.com/datacore-one/datacore-analytics',
+    features: ['Daily metrics collection', 'Morning briefing summaries', 'Distribution reporting'],
+    core: false,
+  },
+  {
+    name: 'tab-capture',
+    description: 'Browser tab capture straight to your GTD inbox',
+    repo: 'https://github.com/datacore-one/datacore-tab-capture',
+    features: ['One-click tab capture', 'Inbox routing', 'Clean metadata extraction'],
+    core: false,
+  },
+  {
+    name: 'voice-terminal',
+    description: 'Privacy-first voice assistant — wake word, STT, and local routing',
+    repo: 'https://github.com/datacore-one/datacore-voice-terminal',
+    features: ['Local wake word and STT', 'Hands-free capture', 'Session voice interface'],
+    core: false,
+  },
+  {
+    name: 'whatsapp',
+    description: 'WhatsApp integration — contact and chat sync into CRM',
+    repo: 'https://github.com/datacore-one/datacore-whatsapp',
+    features: ['Chat export import', 'CRM contact enrichment', 'Local-only processing'],
+    core: false,
+  },
   {
     name: 'news',
     description: 'On-demand news aggregation with AI relevance scoring',
@@ -58,6 +117,7 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
     repo: 'https://github.com/datacore-one/datacore-slides',
     features: ['Generate decks from content', 'Index slides for reuse', 'Template-driven output'],
     core: false,
+    private: true,
   },
   {
     name: 'comms',
@@ -102,6 +162,17 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
     core: false,
   },
   {
+    name: 'nightshift',
+    description: 'Autonomous AI task execution (local mode)',
+    repo: 'https://github.com/datacore-one/datacore-nightshift',
+    features: ['Queues :AI: tasks for background processing', 'Morning briefing with results', 'Multi-persona evaluation'],
+    // NOT core while the repo is private. `core: true` means "install this on
+    // every machine", and the repo cannot be cloned without org access — so
+    // every external install failed on it before reaching anything else.
+    core: false,
+    private: true,
+  },
+  {
     name: 'ventures',
     description: 'Autonomous venture framework — roles, cadences, budgets, hypotheses',
     repo: 'https://github.com/datacore-one/datacore-ventures',
@@ -117,20 +188,10 @@ export const AVAILABLE_MODULES: AvailableModule[] = [
     core: false,
     private: true,
   },
-  // NOT LISTED, deliberately:
-  //   research, gtd, github, goals, decisions, outbox, analytics, tab-capture,
-  //   voice-terminal, whatsapp — these are CORE. They are tracked inside the
-  //   main datacore repo and arrive with the clone, so listing them here would
-  //   clone a second copy over the one already present. The test is the
-  //   `repository:` field in module.yaml: a module that declares one is an
-  //   independent clone, one that does not is core (see the datacore
-  //   .gitignore, which states the same rule).
-  //
-  // Retired 2026-09-21:
-  //   health   — superseded by the Practice
-  //   trading  — superseded by Meridian
+  // Retired:
+  //   health    — archived (superseded by the Practice)
+  //   trading   — superseded by Meridian
   //   campaigns — absorbed into comms v2.0.0
-  // Removing them from the catalog rather than leaving them to fail on clone.
 ]
 
 /**

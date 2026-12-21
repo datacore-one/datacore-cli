@@ -17,8 +17,10 @@
  *   9. Verification     - Claude Code structural check
  */
 
-import { existsSync, mkdirSync, writeFileSync, symlinkSync, copyFileSync, readdirSync, readFileSync, statSync, cpSync } from 'fs'
-import { join, basename } from 'path'
+import { createHash } from 'crypto'
+import { appendFileSync, existsSync, mkdirSync, writeFileSync, symlinkSync, copyFileSync, readdirSync, readFileSync, statSync, cpSync } from 'fs'
+import { hostname, userInfo } from 'os'
+import { join, basename, dirname } from 'path'
 import { execFileSync, homeDir, npmBinCandidates, refreshWindowsPath, runShell } from './exec'
 import { agentDriving, richOutput } from './output'
 import { createInterface } from 'readline'
@@ -985,43 +987,130 @@ async function configureChiefOfStaff(isTTY: boolean | undefined, result: InitRes
   }
 }
 
-// ─── Helpers: Desktop app ────────────────────────────────────────────────────
+// ─── Helpers: Fresh-Install State Bootstrap ──────────────────────────────────
 
-/** Where the desktop build is published.
- *
- * The .html is load-bearing: datacore.one serves real pages only at their
- * exact filename and falls back to the HOMEPAGE for anything else, with a
- * 200. So `/app` did not 404 — it quietly served the front page, which looks
- * like the link working right up until the user wonders where the download
- * went. An extensionless URL here is a silent wrong answer.
- */
-const DESKTOP_APP_URL = 'https://datacore.one/app.html'
+const PLACEHOLDER_ACTORS = new Set([
+  'your-name', 'your_name', 'yourname', 'your-actor', 'your_actor',
+  'changeme', 'change-me', 'example', 'todo', 'xxx',
+])
+const PLACEHOLDER_SHAPE = /^(?:<.*>|\{\{.*\}\}|\$\{.*\})$/
+const RUN_SUFFIX = /-run-\d{4}-\d{2}-\d{2}$/
+
+function isPlaceholderActor(actor: string): boolean {
+  const a = actor.trim().toLowerCase()
+  return PLACEHOLDER_ACTORS.has(a) || PLACEHOLDER_SHAPE.test(a)
+}
+
+function sanitizeActorSlug(raw?: string): string | null {
+  if (!raw) return null
+  const token = raw.trim().split(/\s+/)[0] ?? ''
+  const slug = token.toLowerCase().replace(/[^a-z0-9_-]/g, '-').replace(/^[^a-z0-9]+|[-_]+$/g, '')
+  if (!slug || isPlaceholderActor(slug)) return null
+  return slug
+}
+
+function readDeclaredActor(identityFile: string): string | null {
+  const fromEnv = (process.env.DATACORE_ACTOR ?? '').trim().toLowerCase()
+  if (fromEnv) return fromEnv
+  if (!existsSync(identityFile)) return null
+  try {
+    for (const raw of readFileSync(identityFile, 'utf-8').split(/\r?\n/)) {
+      const line = raw.trim()
+      if (!line || line.startsWith('#') || !line.includes('=')) continue
+      const stripped = line.startsWith('export ') ? line.slice('export '.length).trimStart() : line
+      const eq = stripped.indexOf('=')
+      if (stripped.slice(0, eq).trim() !== 'DATACORE_ACTOR') continue
+      let val = stripped.slice(eq + 1).trim()
+      if (val.length >= 2 && val[0] === val[val.length - 1] && (val[0] === '"' || val[0] === "'")) {
+        val = val.slice(1, -1).trim()
+      }
+      if (val) return val.toLowerCase()
+    }
+  } catch {
+    return null
+  }
+  return null
+}
 
 /**
- * Offer the desktop app as the last thing, once the install works.
- *
- * Offered rather than installed: it is a GUI download, and a CLI that opens
- * a browser window without asking is a surprise at the end of a long flow.
- * Declining leaves a working terminal install, which is the supported path.
+ * Bootstrap local v3 install state so `datacore doctor` starts clean on a
+ * fresh machine: space label + ledger dir, machine identity, principal
+ * registry, and an empty install-local job manifest (INS-5).
+ * Never overwrites existing user files.
  */
-async function offerDesktopApp(isTTY: boolean | undefined, result: InitResult): Promise<void> {
-  if (!isTTY) {
-    result.nextSteps.push(`Desktop app (optional): ${DESKTOP_APP_URL}`)
-    return
-  }
-  console.log()
-  console.log(`  ${c.bold}Desktop app${c.reset}`)
-  console.log(`  ${c.dim}Datacore also runs as a desktop app \u2014 the same second brain with`)
-  console.log(`  panels, chat and your Chief of Staff in one window.${c.reset}`)
-  console.log()
-  if (await confirm('  Open the download page now?', false)) {
-    const opener = process.platform === 'darwin' ? 'open'
-      : process.platform === 'win32' ? 'start' : 'xdg-open'
-    if (!runArgs(opener, [DESKTOP_APP_URL])) {
-      console.log(`  ${c.dim}Could not open a browser. Visit: ${DESKTOP_APP_URL}${c.reset}`)
+export function bootstrapFreshInstallState(
+  dataDir: string,
+  profile: { name?: string; email?: string },
+  homePath: string = homeDir(),
+  personalPath: string = join(dataDir, '0-personal'),
+): void {
+  const datacoreDir = join(dataDir, '.datacore')
+
+  // 1. Personal space label (space.type) and v3 taskledger directory (never overwrite existing config.yaml)
+  if (existsSync(personalPath)) {
+    mkdirSync(join(personalPath, 'ledger'), { recursive: true })
+    const spaceCfgDir = join(personalPath, '.datacore')
+    const spaceCfgPath = join(spaceCfgDir, 'config.yaml')
+    if (!existsSync(spaceCfgPath)) {
+      mkdirSync(spaceCfgDir, { recursive: true })
+      writeFileSync(spaceCfgPath, '# Space configuration\nspace:\n  name: "personal"\n  type: "personal"\n')
     }
   }
-  result.nextSteps.push(`Desktop app (optional): ${DESKTOP_APP_URL}`)
+
+  // 2. Machine actor identity (~/.datacore/identity.env) — append if file exists without DATACORE_ACTOR
+  const identityFile = process.env.DATACORE_IDENTITY_FILE || join(homePath, '.datacore', 'identity.env')
+  let actor = readDeclaredActor(identityFile)
+  if (!actor) {
+    let osUser: string | undefined
+    try {
+      osUser = userInfo().username
+    } catch {
+      osUser = undefined
+    }
+    actor = sanitizeActorSlug(profile.name) ?? sanitizeActorSlug(osUser) ?? 'owner'
+    mkdirSync(dirname(identityFile), { recursive: true })
+    if (existsSync(identityFile)) {
+      const existing = readFileSync(identityFile, 'utf-8')
+      const prefix = existing.length > 0 && !existing.endsWith('\n') ? '\n' : ''
+      appendFileSync(identityFile, `${prefix}DATACORE_ACTOR=${actor}\n`)
+    } else {
+      writeFileSync(identityFile, `DATACORE_ACTOR=${actor}\n`)
+    }
+  }
+
+  // 3. Principal registry (.datacore/registry/principals.yaml) — quote all scalars to prevent YAML 1.1 coercion/injection
+  const principalsPath = join(datacoreDir, 'registry', 'principals.yaml')
+  const principalKey = actor.replace(RUN_SUFFIX, '')
+  if (existsSync(datacoreDir) && !existsSync(principalsPath) && principalKey && !isPlaceholderActor(actor)) {
+    mkdirSync(join(datacoreDir, 'registry'), { recursive: true })
+    const shortHost = hostname().split('.')[0]?.toLowerCase().replace(/[^a-z0-9_-]/g, '-') || 'local'
+    const display = (profile.name?.trim() || principalKey).replace(/[\r\n]+/g, ' ')
+    const email = profile.email?.trim().toLowerCase()
+    const emailHash = email ? createHash('sha256').update(email).digest('hex').slice(0, 16) : null
+    const lines = [
+      '# Local principal registry (gitignored — DIP-0044)',
+      'version: 1',
+      'principals:',
+      `  ${JSON.stringify(principalKey)}:`,
+      '    kind: "human"',
+      `    display: ${JSON.stringify(display)}`,
+      ...(emailHash ? [`    email_sha256: [${JSON.stringify(emailHash)}]`] : []),
+      `    hosts: [${JSON.stringify(shortHost)}]`,
+      `    writes_as: [${JSON.stringify(actor)}]`,
+      '    decision: "final"',
+      '    permission_mode: "human"',
+      '',
+    ]
+    writeFileSync(principalsPath, lines.join('\n'))
+  }
+
+  // 4. Empty install-local job manifest so fresh installs do not inherit fleet jobs (INS-5)
+  const infraPath = join(datacoreDir, 'registry', 'infrastructure.yaml')
+  const localManifestPath = join(datacoreDir, 'lib', 'jobs', 'manifest.local.yaml')
+  if (existsSync(datacoreDir) && !existsSync(infraPath) && !existsSync(localManifestPath)) {
+    mkdirSync(join(datacoreDir, 'lib', 'jobs'), { recursive: true })
+    writeFileSync(localManifestPath, '# Local scheduled jobs for this installation (gitignored)\nversion: 1\njobs: []\n')
+  }
 }
 
 // ─── Helpers: MCP Configuration ──────────────────────────────────────────────
@@ -2246,6 +2335,9 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
       if (isTTY) console.log(`  ${c.green}✓${c.reset} CLAUDE.local.md created (your private AI context)`)
     }
 
+    // Bootstrap identity, principal registry, space labels, ledger dir, and local job manifest
+    bootstrapFreshInstallState(DATA_DIR, profile, homeDir(), personalPath)
+
     // Create settings.local.yaml
     const settingsLocalPath = join(DATACORE_DIR, 'settings.local.yaml')
     if (existsSync(DATACORE_DIR) && !existsSync(settingsLocalPath)) {
@@ -2300,32 +2392,38 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
       // The snapshot is the module list; they were cloned above.
       modulesToInstall = []
     } else if (interactive) {
-      // Show all modules with checkboxes, all selected by default
-      console.log(`  ${c.dim}All modules are selected by default. Deselect any you don't need:${c.reset}`)
+      // Show all modules with checkboxes; public modules are preselected, private modules are not
+      console.log(`  ${c.dim}Public modules are selected by default. Enter numbers to toggle (add/remove):${c.reset}`)
       console.log()
 
-      const selected = new Set(allModules.map((_, i) => i))
+      const selected = new Set(
+        allModules.map((m, i) => (!m.private ? i : -1)).filter((i) => i >= 0),
+      )
 
       for (let i = 0; i < allModules.length; i++) {
         const mod = allModules[i]!
         const isInstalled = installedNames.includes(mod.name)
         const coreLabel = mod.core ? ` ${c.dim}(core)${c.reset}` : ''
+        const privateLabel = mod.private ? ` ${c.dim}(private)${c.reset}` : ''
         const installedLabel = isInstalled ? ` ${c.dim}(installed)${c.reset}` : ''
+        const mark = selected.has(i) ? '[x]' : '[ ]'
         const num = String(i + 1).padStart(2, ' ')
-        console.log(`  [x] ${c.cyan}${num}${c.reset}. ${c.bold}${mod.name.padEnd(12)}${c.reset} ${mod.description}${coreLabel}${installedLabel}`)
+        console.log(`  ${mark} ${c.cyan}${num}${c.reset}. ${c.bold}${mod.name.padEnd(14)}${c.reset} ${mod.description}${coreLabel}${privateLabel}${installedLabel}`)
       }
       console.log()
 
-      const removeInput = await prompt('  Enter numbers to REMOVE, or press Enter to install all', '')
+      const toggleInput = await prompt('  Enter numbers to toggle, or press Enter to continue', '')
 
-      if (removeInput) {
-        const nums = removeInput.split(/[,\s]+/).map(s => parseInt(s.trim(), 10))
+      if (toggleInput) {
+        const nums = toggleInput.split(/[,\s]+/).map(s => parseInt(s.trim(), 10))
         for (const n of nums) {
           if (n >= 1 && n <= allModules.length) {
             const mod = allModules[n - 1]!
-            // Don't allow deselecting core modules
-            if (!mod.core) {
-              selected.delete(n - 1)
+            if (selected.has(n - 1)) {
+              // Don't allow deselecting core modules
+              if (!mod.core) selected.delete(n - 1)
+            } else {
+              selected.add(n - 1)
             }
           }
         }
@@ -2333,10 +2431,10 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
 
       modulesToInstall = allModules.filter((_, i) => selected.has(i))
     } else if (answers?.modules) {
-      // Exactly what was asked for, by name. An unknown name is a typo worth
-      // reporting, not a module to silently skip.
+      // Core public modules (e.g. gtd) are always installed alongside requested
+      // modules so fresh installs always have core workflows and first_run.py.
       const wanted = new Set(answers.modules)
-      modulesToInstall = allModules.filter((m) => wanted.has(m.name))
+      modulesToInstall = allModules.filter((m) => (m.core && !m.private) || wanted.has(m.name))
       const unknown = [...wanted].filter((n) => !allModules.some((m) => m.name === n))
       if (unknown.length) {
         result.warnings.push(`Unknown module(s) requested: ${unknown.join(', ')}`)
@@ -2929,8 +3027,6 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
       'Process inbox with /gtd-daily-start',
       'Run datacore doctor to check system health',
     )
-
-    await offerDesktopApp(isTTY, result)
 
     // Hand the facts to the assistant. `datacore init` finishes in a terminal
     // and says "cd ~/Data && claude" — and that next command used to open on a

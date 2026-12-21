@@ -18,7 +18,7 @@ curl -fsSL https://datacore.one/install | bash
 
 This handles everything: installs Node.js if needed, installs the CLI, and starts the setup wizard.
 
-Or if you already have Node.js 20+:
+Or if you already have Node.js 22.13+:
 
 ```bash
 npm install -g @datacore-one/cli

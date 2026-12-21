@@ -23,6 +23,7 @@ import { execFileSync, homeDir, npmBinCandidates, refreshWindowsPath, runShell }
 import { agentDriving, richOutput } from './output'
 import { createInterface } from 'readline'
 import { detectPlatform, getInstallCommand, type Platform } from './platform'
+import { NODE_MIN_VERSION, nodeMeetsMin } from './dependency'
 import { AVAILABLE_MODULES, installModule, listModules, ModuleDependencyError } from './module'
 import { listSpaces } from './space'
 import { invokeAgent } from './agent'
@@ -521,7 +522,7 @@ function ensureRecallHook(isTTY: boolean | undefined, result: InitResult): void 
     group.hooks = group.hooks ?? []
     group.hooks.push({
       type: 'command',
-      command: `python3 ${DATA_DIR}/.datacore/lib/hooks/plur_inject_wrapper.py --unless-user-hook`,
+      command: `python3 ${DATA_DIR}/.datacore/modules/datacortex/lib/hooks/plur_inject_wrapper.py --unless-user-hook`,
       timeout: 90,
       async: true,
     })
@@ -1222,6 +1223,18 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
     modulesInstalled: [],
   }
 
+  // Node.js below 22.13 is refused before changing anything on disk:
+  // @datacore-one/mcp requires Node >=22 and @plur-ai/mcp requires >=22.13,
+  // and npm does not enforce package.json `engines` at runtime.
+  if (!options.skipChecks && !nodeMeetsMin(process.versions.node)) {
+    result.errors.push(
+      `Node.js ${process.versions.node} is below the required ${NODE_MIN_VERSION}+ ` +
+      '(required by @datacore-one/mcp and @plur-ai/mcp). ' +
+      'Install Node.js 22.13+ (e.g. nvm install 22) and re-run; nothing was changed.',
+    )
+    return result
+  }
+
   // A snapshot that cannot be read stops here, before anything is changed.
   let snapshot: Snapshot | null = null
   if (options.fromSnapshot) {
@@ -1435,33 +1448,31 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
 
       // --- node ---
       // Node is likely already installed (user ran npm install to get this CLI)
-      const node = await ensureDependency('node', 'node', platform, !!isTTY, '-v', '20.0')
+      const node = await ensureDependency('node', 'node', platform, !!isTTY, '-v', NODE_MIN_VERSION)
       if (node.available && !node.wasInstalled && isTTY) {
         console.log(`  ${c.green}✓${c.reset} node ${c.dim}(${node.version})${c.reset}`)
       }
 
-      // Suggest update if node is outdated
-      if (node.available && node.version) {
-        const major = parseInt(node.version.split('.')[0] || '0', 10)
-        if (major < 20) {
-          if (isTTY) console.log(`    ${c.yellow}⚠${c.reset} ${c.dim}Node ${node.version} is outdated. Consider updating to Node 20+${c.reset}`)
-          result.warnings.push(`Node.js ${node.version} is outdated - recommend Node 20+`)
-        }
+      // Refuse Node older than 22.13 (fail-closed before modifying disk)
+      if (node.available && node.version && !nodeMeetsMin(node.version)) {
+        const msg =
+          `Node.js ${node.version} is below the required minimum (${NODE_MIN_VERSION}+). ` +
+          'Install Node.js 22.13+ (e.g. nvm install 22) and re-run; nothing was changed.'
+        if (isTTY) console.log(`  ${c.red}✗${c.reset} ${msg}`)
+        result.errors.push(msg)
+        op.fail(msg)
+        return result
       }
 
-      // --- Node version ---
-      // package.json says >=20 but npm does not enforce engines, so an
-      // 18.x machine installs and runs to completion and only trips later on
-      // whatever 20-only syntax it eventually reaches. Say it at install time.
-      const nodeMajor = Number(process.versions.node.split('.')[0])
-      if (nodeMajor < 20) {
-        if (isTTY) {
-          console.log(`  ${c.dim}! Node ${process.versions.node} is below the supported 20+.${c.reset}`)
-        }
-        result.warnings.push(
-          `Node ${process.versions.node} is below the supported minimum (20). ` +
-          'The install may complete and fail later. Upgrade with: nvm install 20',
-        )
+      // Also verify the running Node process itself meets 22.13+
+      if (!nodeMeetsMin(process.versions.node)) {
+        const msg =
+          `Node.js ${process.versions.node} is below the required minimum (${NODE_MIN_VERSION}+). ` +
+          'Install Node.js 22.13+ (e.g. nvm install 22) and re-run; nothing was changed.'
+        if (isTTY) console.log(`  ${c.red}✗${c.reset} ${msg}`)
+        result.errors.push(msg)
+        op.fail(msg)
+        return result
       }
 
       // --- Claude Code (most critical tool) ---
@@ -2442,8 +2453,9 @@ export async function initDatacore(options: InitOptions = {}): Promise<InitResul
       }
     }
 
-    // Initialize knowledge database
-    const zettelDb = join(DATACORE_DIR, 'lib', 'zettel_db.py')
+    // Initialize knowledge database (v3 lives in modules/datacortex/lib; v2 fallback in .datacore/lib)
+    const v3ZettelDb = join(DATACORE_DIR, 'modules', 'datacortex', 'lib', 'zettel_db.py')
+    const zettelDb = existsSync(v3ZettelDb) ? v3ZettelDb : join(DATACORE_DIR, 'lib', 'zettel_db.py')
     if (existsSync(zettelDb)) {
       const spinner = isTTY ? new Spinner('Initializing knowledge database...') : null
       spinner?.start()

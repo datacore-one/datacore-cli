@@ -15,7 +15,7 @@ User inputs shown as `>>> input`.
 
 ## Pre-install
 
-**Prerequisite**: Node.js 20+ (`node --version` to check, install from https://nodejs.org). Required to run `npm install`. The installer will verify and suggest upgrading if outdated.
+**Prerequisite**: Node.js 22.13+ (`node --version` to check, install from https://nodejs.org). Required to run `npm install`. The installer verifies Node.js 22.13+ and refuses older versions before making changes.
 
 ```
 $ npm install -g @datacore-one/cli

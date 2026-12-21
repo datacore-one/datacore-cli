@@ -1,6 +1,6 @@
 {
   "name": "@datacore-one/cli",
-  "version": "2.7.0",
+  "version": "3.0.0",
   "description": "CLI for setting up and managing Datacore installations",
   "type": "module",
   "main": "dist/index.js",
@@ -21,7 +21,7 @@
     "verify": "bash scripts/prepublish-verify.sh"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=22.13"
   },
   "keywords": [
     "datacore",

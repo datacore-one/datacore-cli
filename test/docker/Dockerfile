@@ -2,7 +2,7 @@
 #
 # The point is to catch "it works because my laptop already had it". No brew,
 # no gh auth, no ~/Data, no global npm packages, no Claude Code.
-FROM node:20-slim
+FROM node:22-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
       git ca-certificates curl python3 \
